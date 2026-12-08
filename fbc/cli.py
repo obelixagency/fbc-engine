@@ -639,10 +639,12 @@ def inspect_covers(repo: ContentRepo, item_id: str) -> list[Path]:
 # ---------------------------------------------------------------- main
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="fbc")
-    ap.add_argument("command", choices=["generate", "produce", "publish", "tick", "analytics", "remind", "auth-youtube", "check",
+    ap.add_argument("command", choices=["generate", "produce", "publish", "tick", "analytics", "remind", "auth-youtube", "check", "dedupe",
                                        "covers", "inspect", "digest", "thumb-preview"])
     ap.add_argument("--week")
     ap.add_argument("--content", default="content", help="path of the fbc-content checkout")
+    ap.add_argument("--caption-prefix", default="")
+    ap.add_argument("--apply", action="store_true", help="dedupe: really delete (default is a dry run)")
     ap.add_argument("--media", default="media", help="path of the fbc-media checkout")
     ap.add_argument("--horizon-hours", type=float, default=48)
     ap.add_argument("--dry-run", action="store_true")
@@ -682,6 +684,10 @@ def main(argv=None) -> int:
             inspect_covers(repo, a.id)
         elif a.command == "covers":
             refresh_covers(repo)
+        elif a.command == "dedupe":
+            from . import reels_cleanup
+            reels_cleanup.run(a.caption_prefix, apply=a.apply)
+            return 0
         elif a.command == "tick":
             publish(repo, now, media, a.dry_run)      # publishing first: a long render never delays a due post
             escalate(repo, now, a.dry_run)

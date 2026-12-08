@@ -1,0 +1,23 @@
+name: Remove duplicate Reels (one-off clean-up)
+on:
+  workflow_dispatch:
+    inputs:
+      caption_prefix: { description: "Caption starts with", required: true }
+      apply: { description: "Really delete (otherwise dry run)", type: boolean, default: false }
+permissions:
+  contents: read
+jobs:
+  dedupe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11", cache: pip }
+      - run: pip install -e .
+      - env:
+          FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
+          FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          PREFIX: ${{ inputs.caption_prefix }}
+        run: python -m fbc.cli dedupe --caption-prefix "$PREFIX" ${{ inputs.apply && '--apply' || '' }}
