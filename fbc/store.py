@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from zoneinfo import ZoneInfo
+import os
 import subprocess
 from datetime import date, timedelta
 from pathlib import Path
@@ -36,6 +37,16 @@ def plan_queue(batch: Batch) -> list[dict]:
                   "asset": None, "platforms": {p: {"status": "pending", "ref": None, "error": None, "attempts": 0}
                                                for p in PLATFORMS}})
     return q
+
+
+BOT = {"GIT_AUTHOR_NAME": "fbc-bot", "GIT_AUTHOR_EMAIL": "fbc-bot@users.noreply.github.com",
+       "GIT_COMMITTER_NAME": "fbc-bot", "GIT_COMMITTER_EMAIL": "fbc-bot@users.noreply.github.com"}
+
+
+def git_env() -> dict:
+    """Every git call carries the bot identity: a rebase that replays a local commit needs a committer too, and
+    Ubuntu 26.04 runners have no default one ("empty ident name" made a Short publish 25 times on Dec 3)."""
+    return {**os.environ, **BOT}
 
 
 class ContentRepo:
@@ -125,7 +136,8 @@ class ContentRepo:
 
     # ---- git ----------------------------------------------------------------------------
     def _git(self, *args: str) -> str:
-        return subprocess.run(["git", "-C", str(self.path), *args], capture_output=True, text=True, check=True).stdout
+        return subprocess.run(["git", "-C", str(self.path), *args], capture_output=True, text=True, check=True,
+                              env=git_env()).stdout
 
     def reset_to_remote(self) -> None:
         """Drop unpushed local queue commits and match origin/main (best effort offline)."""

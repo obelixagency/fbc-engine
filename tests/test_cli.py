@@ -262,3 +262,45 @@ def test_a_batch_merged_mid_week_moves_up_into_the_slots_still_ahead(repo):
     assert live and all(datetime.fromisoformat(e["slot_utc"]) >= mid for e in live)
     assert live[0]["id"].endswith("_00")                             # the first Short is not wasted
     assert all(e.get("slot_local") for e in live)
+
+
+def test_a_publish_that_cannot_be_saved_is_never_published_again(repo, monkeypatch, tmp_path):
+    """Regression (Dec 3): the publish record could not be pushed, so each 10-minute tick published s_2026w49_13
+    again (25 times on every platform). The platforms' results are now kept in a local ledger first."""
+    repo.write_batch("2026-W44", json.dumps(make_batch()))
+    cli.intake(repo, NOW.date(), NOW)
+    q = repo.queue()
+    e = next(x for x in q if x["kind"] == "short")
+    e.update(status="produced", asset="a.mp4")
+    repo.save_queue(q)
+    later = datetime.fromisoformat(e["slot_utc"]) + timedelta(minutes=1)
+    monkeypatch.setattr(cli, "WORK", tmp_path / "work")
+    monkeypatch.setattr(repo, "download_asset", lambda week, name, dl: tmp_path / name)
+    origin = json.dumps(repo.queue())          # what GitHub has: the publish never reached it
+    monkeypatch.setattr(repo, "reset_to_remote", lambda: repo.save_queue(json.loads(origin)))
+    monkeypatch.setattr(__import__("time"), "sleep", lambda s: None)
+    from fbc.publish import media_host
+    monkeypatch.setattr(media_host, "prune_public", lambda *a, **k: 0)
+    monkeypatch.setattr(cli, "_warn_if_youtube_private", lambda *a: None)
+    calls = []
+
+    def publish_item(entry, meta, video, media, today):
+        calls.append(entry["id"])
+        for p in entry["platforms"].values():
+            p.update(status="published", ref="r1")
+        entry["status"] = "published"
+    from fbc import publish as pub
+    monkeypatch.setattr(pub, "publish_item", publish_item)
+
+    def no_push(msg):
+        raise RuntimeError("could not push")
+    monkeypatch.setattr(repo, "commit_and_push", no_push)
+    with pytest.raises(RuntimeError):
+        cli.publish(repo, later, tmp_path, False)
+    assert calls == [e["id"]]
+    repo.reset_to_remote()                     # what the next claim/produce did on the server: local state dropped
+    monkeypatch.setattr(repo, "commit_and_push", lambda msg: None)   # GitHub reachable again
+    cli.publish(repo, later + timedelta(minutes=10), tmp_path, False)
+    assert calls == [e["id"]]                                          # not published a second time
+    saved = next(x for x in repo.queue() if x["id"] == e["id"])
+    assert saved["status"] == "published" and all(p["ref"] == "r1" for p in saved["platforms"].values())

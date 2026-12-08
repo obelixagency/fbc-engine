@@ -347,10 +347,54 @@ def _warn_if_youtube_private(repo: ContentRepo, entry: dict) -> None:
                         f"First affected item: `{entry['id']}`")
 
 
+LEDGER = "published_ledger.json"
+
+
+def _ledger() -> dict:
+    try:
+        return json.loads((WORK / LEDGER).read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def _remember(entry: dict) -> None:
+    """Platform results go to a local ledger BEFORE the queue is pushed. If the push fails and a later reset drops
+    the local commit, the next tick restores the results from here instead of publishing again (Dec 3: one Short
+    went out 25 times). WORK lives for the whole tick loop."""
+    led = _ledger()
+    led[entry["id"]] = {"platforms": entry["platforms"], "status": entry.get("status"),
+                        "published_at": entry.get("published_at")}
+    WORK.mkdir(parents=True, exist_ok=True)
+    (WORK / LEDGER).write_text(json.dumps(led))
+
+
+def _restore(entry: dict) -> bool:
+    """Copy what the ledger knows was published into the entry; True if something was restored."""
+    known = _ledger().get(entry["id"])
+    if not known:
+        return False
+    changed = False
+    for name, p in known["platforms"].items():
+        if p.get("status") == "published" and entry["platforms"].get(name, {}).get("status") != "published":
+            entry["platforms"][name] = p
+            changed = True
+    if changed:
+        entry["status"] = known.get("status") or entry["status"]
+        if known.get("published_at"):
+            entry.setdefault("published_at", known["published_at"])
+    return changed
+
+
 def publish(repo: ContentRepo, now: datetime, media_repo: Path | None, dry_run: bool) -> int:
     from .publish import media_host
     queue = repo.queue()
     n = 0
+    if not dry_run:
+        for e in queue:
+            if _restore(e):
+                safe("restored_from_ledger", id=e["id"])
+                _store_entry(repo, e, f"publish: {e['id']} (restored)")
+        queue = repo.queue()
     due = due_items(queue, now)
     fresh = [e for e in due if all(p["status"] == "pending" for p in e["platforms"].values())][:MAX_PUBLISH_PER_RUN]
     retries = [e for e in due if e not in fresh and not all(p["status"] == "pending" for p in e["platforms"].values())]
@@ -383,8 +427,8 @@ def publish(repo: ContentRepo, now: datetime, media_repo: Path | None, dry_run: 
         if any(p["status"] == "published" for p in entry["platforms"].values()):
             entry.setdefault("published_at", now.isoformat())
         n += 1
-        repo.save_queue(queue)
-        repo.commit_and_push(f"publish: {entry['id']}")
+        _remember(entry)
+        _store_entry(repo, entry, f"publish: {entry['id']}")
     if media_repo and not dry_run:
         media_host.prune_public(media_repo, now.date())
     return n

@@ -18,6 +18,11 @@ concurrency:
   group: generate
 permissions:
   contents: read
+env:   # runners have no default git identity (Ubuntu 26.04); a rebase that replays a commit needs one
+  GIT_AUTHOR_NAME: fbc-bot
+  GIT_AUTHOR_EMAIL: fbc-bot@users.noreply.github.com
+  GIT_COMMITTER_NAME: fbc-bot
+  GIT_COMMITTER_EMAIL: fbc-bot@users.noreply.github.com
 jobs:
   generate:
     runs-on: ubuntu-latest

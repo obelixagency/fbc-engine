@@ -9,10 +9,11 @@ from pathlib import Path
 import requests
 
 from ..config import MEDIA_BASE_URL
+from ..store import git_env
 
 
 def _git(repo: Path, *args: str) -> None:
-    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True)
+    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True, env=git_env())
 
 
 def _commit_push(repo: Path, msg: str, paths: list[str]) -> None:
